@@ -1,0 +1,40 @@
+name: Windows RDP with Tailscale
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 360
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Install Tailscale
+      run: | 
+        Invoke-WebRequest -Uri "https://pkgs.tailscale.com/stable/tailscale-setup-latest.exe" -OutFile "tailscale-setup.exe"
+        .\tailscale-setup.exe /S
+
+    - name: Authenticate Tailscale
+      run: | 
+        & "C:\Program Files\Tailscale\tailscale.exe" up --authkey=${{ secrets.TAILSCALE_AUTHKEY }} --hostname="github-rdp"
+      env:
+        TAILSCALE_AUTHKEY: ${{ secrets.TAILSCALE_AUTHKEY }}
+
+    - name: Configure RDP
+      run: |
+        Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
+        Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+        Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
+        Set-LocalUser -Name "runneradmin" -Password (ConvertTo-SecureString -AsPlainText "@RDP2026!" -Force)
+        net localgroup "Administrators" "runneradmin" /add
+
+    - name: Keep alive
+      run: | 
+        Write-Host "RDP is ready. Connect using Tailscale IP and username 'runneradmin' with password '@RDP2026!'"
+        Start-Sleep -Seconds 3600 # Keep alive for 1 hour, adjust as needed (max 6 hours for GitHub Actions)
+        # This step will run for the duration of the RDP session. You can extend it up to 6 hours.
+        # For example, to keep it alive for 6 hours (360 minutes), change timeout-minutes to 360 and Start-Sleep to 21600 (6 * 3600)
+        Start-Sleep -Seconds 21600 # Keep alive for 6 hours
